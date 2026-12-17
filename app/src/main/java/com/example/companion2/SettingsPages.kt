@@ -849,15 +849,104 @@ fun DevicePage(
         }
     }
 
-    // A newer Orbit is out (it checks GitHub once a day)
-    Updates(settings, BuildConfig.VERSION_NAME).available()?.let { newer ->
-        val links = LocalUriHandler.current
+    // A newer Orbit is out (checks GitHub once a day, or right now when you tap Check)
+    val updates = remember { Updates(settings, BuildConfig.VERSION_NAME) }
+    val links = LocalUriHandler.current
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var downloadingUpdate by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableIntStateOf(-1) }
+    var updateStatus by remember { mutableStateOf("") }
+    var downloadedApk by remember { mutableStateOf<java.io.File?>(null) }
+
+    updates.available()?.let { newer ->
         InfoCard(
             "Orbit $newer is out",
-            "You have ${BuildConfig.VERSION_NAME}. On the release page, download the .apk under Assets " +
-                "and open it: it installs over this one and keeps everything (settings, memories, your key)."
+            "You have ${BuildConfig.VERSION_NAME}. Install directly to keep your settings, memories, and key."
         ) {
-            OutlinedButton(onClick = { links.openUri(RELEASES_PAGE) }) { Text("See what's new") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    enabled = !downloadingUpdate && !checkingUpdate,
+                    onClick = {
+                        val cached = downloadedApk
+                        if (cached != null && cached.exists()) {
+                            if (Updates.canInstallPackages(context)) {
+                                context.startActivity(Updates.installIntent(context, cached))
+                            } else {
+                                updateStatus = "Allow Orbit to install apps, then tap Install again."
+                                context.startActivity(Updates.installSettingsIntent(context))
+                            }
+                            return@Button
+                        }
+                        downloadingUpdate = true
+                        downloadProgress = 0
+                        updateStatus = "Starting download…"
+                        kotlin.concurrent.thread(name = "update-download") {
+                            try {
+                                val apkUrl = settings.latestApkUrl.ifBlank {
+                                    when (val res = updates.checkNow()) {
+                                        is Updates.CheckResult.Available -> res.apkUrl
+                                        is Updates.CheckResult.Failed -> throw IllegalStateException(res.message)
+                                        is Updates.CheckResult.UpToDate -> ""
+                                    }
+                                }
+                                if (apkUrl.isBlank()) {
+                                    throw IllegalStateException("No APK asset attached to v$newer yet")
+                                }
+                                val file = updates.downloadApk(context, apkUrl, newer) { pct ->
+                                    downloadProgress = pct
+                                    updateStatus = if (pct >= 0) "Downloading $pct%…" else "Downloading…"
+                                }
+                                downloadedApk = file
+                                downloadingUpdate = false
+                                if (Updates.canInstallPackages(context)) {
+                                    updateStatus = "Opening installer…"
+                                    context.startActivity(Updates.installIntent(context, file))
+                                } else {
+                                    updateStatus = "Allow Orbit to install apps, then tap Install."
+                                    context.startActivity(Updates.installSettingsIntent(context))
+                                }
+                            } catch (e: Exception) {
+                                downloadingUpdate = false
+                                updateStatus = e.message ?: "Download failed"
+                            }
+                        }
+                    }
+                ) {
+                    Text(
+                        when {
+                            downloadingUpdate && downloadProgress >= 0 -> "Downloading $downloadProgress%…"
+                            downloadingUpdate -> "Downloading…"
+                            downloadedApk?.exists() == true -> "Install $newer"
+                            else -> "Download & install"
+                        }
+                    )
+                }
+                OutlinedButton(onClick = { links.openUri(RELEASES_PAGE) }) { Text("Release notes") }
+            }
+        }
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        OutlinedButton(
+            enabled = !checkingUpdate && !downloadingUpdate,
+            onClick = {
+                checkingUpdate = true
+                updateStatus = "Checking GitHub…"
+                kotlin.concurrent.thread(name = "update-check-now") {
+                    val res = updates.checkNow()
+                    checkingUpdate = false
+                    updateStatus = when (res) {
+                        is Updates.CheckResult.Available -> "Orbit ${res.version} is ready to install."
+                        is Updates.CheckResult.UpToDate -> "Up to date (v${res.version})."
+                        is Updates.CheckResult.Failed -> "Check failed: ${res.message}"
+                    }
+                }
+            }
+        ) { Text(if (checkingUpdate) "Checking…" else "Check for updates") }
+        if (updateStatus.isNotEmpty()) {
+            Text(updateStatus, color = Muted, fontSize = 14.sp)
         }
     }
     SwitchSetting(

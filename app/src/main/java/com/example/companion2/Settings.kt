@@ -211,9 +211,10 @@ class Settings(context: Context) {
     var deskOnLeft by switch("deskOnLeft", false)     // which way to glance when looking at it
     var deskScreen by switch("deskScreen", true)
     var convoLogOn by switch("convoLogOn", true)      // detailed log of recent conversations (Privacy)
-    // Update notices: once a day it asks GitHub for the latest version number (see Updates.kt)
+    // Update notices: once a day (or on demand) it asks GitHub for the latest version & APK (see Updates.kt)
     var updateCheck by switch("updateCheck", true)
     var latestVersion by text("latestVersion", "")
+    var latestApkUrl by text("latestApkUrl", "")
     private var lastUpdateCheckText by text("lastUpdateCheck", "")
     var lastUpdateCheck: Long
         get() = lastUpdateCheckText.toLongOrNull() ?: 0L

@@ -1040,7 +1040,8 @@ class GeminiLive(
         )
         if (usingSearch) append("\n\nYou can search the web for current information like news and scores.")
         append(
-            "\n\nFor the weather, always use get_weather (never search). " + if (settings.weatherTown.isBlank()) {
+            "\n\nFor the weather, always use get_weather (never search, and never guess temperatures or " +
+                "conditions if get_weather fails). " + if (settings.weatherTown.isBlank()) {
                 "You don't know where they live yet: if they ask about the weather, ask which town or city " +
                     "they're in, then save it with set_location (once; it's remembered)."
             } else {
@@ -1331,6 +1332,7 @@ class GeminiLive(
                         .put("name", name)
                         .put("response", JSONObject().put("result", result))
                     if (call.has("id")) answer.put("id", call.getString("id"))
+                    if (webSocket != socket) return@thread
                     webSocket.send(
                         JSONObject().put("toolResponse", JSONObject().put("functionResponses", JSONArray().put(answer))).toString()
                     )
@@ -1358,6 +1360,7 @@ class GeminiLive(
                         .put("name", name)
                         .put("response", JSONObject().put("result", result))
                     if (call.has("id")) answer.put("id", call.getString("id"))
+                    if (webSocket != socket) return@thread
                     webSocket.send(
                         JSONObject().put("toolResponse", JSONObject().put("functionResponses", JSONArray().put(answer))).toString()
                     )

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.3 (unreleased)
+
+- Direct in-app updates (Settings → Device): tap **Check for updates** to check GitHub right away,
+  then **Download & install** to pull the APK and update Orbit directly on the phone while keeping
+  your settings, memories, and Gemini key.
+- More reliable weather lookups: added timeouts and automatic retry for Open-Meteo requests, state
+  and country abbreviation matching (e.g. "Austin, TX"), better natural day parsing ("tonight",
+  "this week", "this weekend"), and stricter instructions so Orbit never guesses weather if the
+  service is unreachable.
+- Guarded async tool responses (`get_weather`, `set_location`, music, and `turn_head`) so stale
+  replies from an ended session are not sent on a replaced socket.
+
 ## 0.1.2 (2026-11-12)
 
 - Fixed: 0.1.1 stopped every time it opened. GLaDOS mode checked its setting before the settings

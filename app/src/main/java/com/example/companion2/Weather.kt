@@ -1,9 +1,12 @@
 package com.example.companion2
 
 import android.util.Log
+import java.io.IOException
 import java.net.URLEncoder
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 import okhttp3.OkHttpClient
@@ -51,7 +54,11 @@ class Weather(private val settings: Settings) {
     fun endView() {
         viewAt = 0L
     }
-    private val client = OkHttpClient()
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .callTimeout(25, TimeUnit.SECONDS)
+        .build()
 
     // Fetches the current weather (on a background thread), then shows it in the eyes
     fun show() {
@@ -86,9 +93,16 @@ class Weather(private val settings: Settings) {
     // "Where are you?": finds the town, saves it, and says what was found (for Gemini to
     // confirm). Waits on the internet, so call from a background thread.
     fun setTown(town: String): String {
-        val place = findPlace(town) ?: return "Couldn't find \"$town\". Ask them for the town and country or state."
-        settings.weatherTown = town.trim()
-        settings.weatherSpot = "${town.trim()}|${place.second}|${place.third}"
+        val clean = town.trim()
+        if (clean.isEmpty()) return "Ask them which town or city they're in."
+        val place = try {
+            findPlace(clean)
+        } catch (e: Exception) {
+            Log.w("Orbit", "Location lookup failed", e)
+            return "Couldn't reach the location service just now (${e.message ?: e.javaClass.simpleName}). Ask them to try again in a moment."
+        } ?: return "Couldn't find \"$clean\". Ask them for the town and country or state."
+        settings.weatherTown = place.first
+        settings.weatherSpot = "${place.first}|${place.second}|${place.third}"
         return "Saved their location: ${place.first}. Use it for the weather from now on."
     }
 
@@ -100,20 +114,28 @@ class Weather(private val settings: Settings) {
         if (settings.weatherTown.isBlank()) {
             return "You don't know where they are yet. Ask which town or city they're in, then call set_location."
         }
-        // Asked the same thing again within half a minute (or called twice): don't say it twice
+        // Asked the same thing again within 8 seconds (or called twice in one turn): don't say it twice
         val now = System.currentTimeMillis()
-        val asked = wanted.trim().lowercase().let { if (it == "today" || it.isEmpty()) "now" else it }
-        if (asked == lastAsked && now - lastAskedAt < 30_000) {
+        val asked = normalizeWanted(wanted)
+        if (asked == lastAsked && now - lastAskedAt < 8_000) {
             return "You've just told them this. Don't repeat it; say nothing more about the weather."
         }
         val data = try {
             forecast()
         } catch (e: Exception) {
             Log.w("Orbit", "Weather report failed", e)
-            return "Couldn't get the weather just now (${e.message}). Say so briefly, once."
+            return "Weather service couldn't be reached just now (${e.message ?: e.javaClass.simpleName}). " +
+                "Tell them briefly you couldn't reach the weather service, and don't guess any temperatures or conditions."
         }
-        lastAsked = asked
-        lastAskedAt = now
+        return try {
+            buildReport(asked, now, data)
+        } catch (e: Exception) {
+            Log.w("Orbit", "Weather parse failed", e)
+            "Weather data was incomplete just now. Tell them briefly you couldn't get the forecast, and don't guess."
+        }
+    }
+
+    private fun buildReport(asked: String, now: Long, data: JSONObject): String {
         val current = data.getJSONObject("current")
         val hourly = data.getJSONObject("hourly")
         val daily = data.getJSONObject("daily")
@@ -149,9 +171,15 @@ class Weather(private val settings: Settings) {
         val day: LocalDate? = when (asked) {
             "now", "week" -> null
             "tomorrow" -> today.plusDays(1)
-            "weekend", "this weekend" -> (0L..6L).map { today.plusDays(it) }.first { it.dayOfWeek == java.time.DayOfWeek.SATURDAY }
+            "weekend", "this weekend" -> {
+                if (today.dayOfWeek == DayOfWeek.SATURDAY || today.dayOfWeek == DayOfWeek.SUNDAY) {
+                    today
+                } else {
+                    (0L..6L).map { today.plusDays(it) }.first { it.dayOfWeek == DayOfWeek.SATURDAY }
+                }
+            }
             else -> runCatching { LocalDate.parse(asked) }.getOrNull()
-                ?: java.time.DayOfWeek.values().firstOrNull { it.name.lowercase() == asked }?.let { weekday ->
+                ?: DayOfWeek.values().firstOrNull { it.name.lowercase() == asked }?.let { weekday ->
                     (0L..6L).map { today.plusDays(it) }.first { it.dayOfWeek == weekday }
                 }
         }?.takeIf { it != today }  // "friday" on a Friday = today
@@ -159,6 +187,8 @@ class Weather(private val settings: Settings) {
         if (index == null) {
             return "The forecast only goes 7 days ahead, so you can't tell them about that day. Say so briefly."
         }
+        lastAsked = asked
+        lastAskedAt = now
 
         when {
             asked == "week" -> {
@@ -293,28 +323,88 @@ class Weather(private val settings: Settings) {
         return place.second to place.third
     }
 
-    // "Portland, Maine" → ("Portland, Maine, United States", latitude, longitude). Uses the
-    // words after the comma to pick between places with the same name.
+    // "Portland, Maine" or "Austin, TX" → ("Portland, Maine, United States", latitude, longitude).
+    // Uses any state/country hints after the comma to pick between places with the same name.
     private fun findPlace(town: String): Triple<String, String, String>? {
         val name = URLEncoder.encode(town.substringBefore(',').trim(), "UTF-8")
         val hint = town.substringAfter(',', "").trim().lowercase()
-        val results = get("https://geocoding-api.open-meteo.com/v1/search?name=$name&count=10")
+        val results = get("https://geocoding-api.open-meteo.com/v1/search?name=$name&count=10&language=en")
             .optJSONArray("results") ?: JSONArray()
-        val list = (0 until results.length()).map { results.getJSONObject(it) }
-        val best = list.firstOrNull { r ->
-            hint.isNotEmpty() && listOf("admin1", "country", "country_code").any {
-                r.optString(it).lowercase().startsWith(hint)
-            }
-        } ?: list.firstOrNull() ?: return null
-        val label = listOf(best.optString("name"), best.optString("admin1"), best.optString("country"))
-            .filter { it.isNotBlank() }.joinToString(", ")
-        return Triple(label, best.getDouble("latitude").toString(), best.getDouble("longitude").toString())
+        return parsePlaceMatch(results, hint)
     }
 
     private fun get(url: String): JSONObject {
-        client.newCall(Request.Builder().url(url).build()).execute().use { response ->
-            if (!response.isSuccessful) throw IllegalStateException("error ${response.code}")
-            return JSONObject(response.body?.string().orEmpty())
+        var lastError: Exception? = null
+        repeat(2) { attempt ->
+            try {
+                val request = Request.Builder().url(url).header("User-Agent", "Orbit-app").build()
+                client.newCall(request).execute().use { response ->
+                    if (response.isSuccessful) {
+                        return JSONObject(response.body?.string().orEmpty())
+                    }
+                    val err = IllegalStateException("HTTP ${response.code}")
+                    if (response.code !in 500..599) throw err
+                    lastError = err
+                }
+            } catch (e: IOException) {
+                lastError = e
+            }
+            if (attempt == 0) Thread.sleep(400)
+        }
+        throw lastError ?: IllegalStateException("Weather request failed")
+    }
+
+    companion object {
+        private val REGION_ABBREVS = mapOf(
+            "al" to "alabama", "ak" to "alaska", "az" to "arizona", "ar" to "arkansas",
+            "ca" to "california", "co" to "colorado", "ct" to "connecticut", "de" to "delaware",
+            "fl" to "florida", "ga" to "georgia", "hi" to "hawaii", "id" to "idaho",
+            "il" to "illinois", "in" to "indiana", "ia" to "iowa", "ks" to "kansas",
+            "ky" to "kentucky", "la" to "louisiana", "me" to "maine", "md" to "maryland",
+            "ma" to "massachusetts", "mi" to "michigan", "mn" to "minnesota", "ms" to "mississippi",
+            "mo" to "missouri", "mt" to "montana", "ne" to "nebraska", "nv" to "nevada",
+            "nh" to "new hampshire", "nj" to "new jersey", "nm" to "new mexico", "ny" to "new york",
+            "nc" to "north carolina", "nd" to "north dakota", "oh" to "ohio", "ok" to "oklahoma",
+            "or" to "oregon", "pa" to "pennsylvania", "ri" to "rhode island", "sc" to "south carolina",
+            "sd" to "south dakota", "tn" to "tennessee", "tx" to "texas", "ut" to "utah",
+            "vt" to "vermont", "va" to "virginia", "wa" to "washington", "wv" to "west virginia",
+            "wi" to "wisconsin", "wy" to "wyoming", "dc" to "district of columbia",
+            "ab" to "alberta", "bc" to "british columbia", "mb" to "manitoba", "nb" to "new brunswick",
+            "nl" to "newfoundland", "ns" to "nova scotia", "on" to "ontario", "pe" to "prince edward island",
+            "qc" to "quebec", "sk" to "saskatchewan", "uk" to "united kingdom", "usa" to "united states"
+        )
+
+        fun normalizeWanted(wanted: String): String {
+            val clean = wanted.trim().lowercase()
+                .removePrefix("on ")
+                .removePrefix("this ")
+                .trim()
+            return when (clean) {
+                "", "today", "tonight" -> "now"
+                "week", "forecast", "coming days" -> "week"
+                else -> clean
+            }
+        }
+
+        fun parsePlaceMatch(results: JSONArray, hint: String): Triple<String, String, String>? {
+            val list = (0 until results.length()).map { results.getJSONObject(it) }
+            if (list.isEmpty()) return null
+            val tokens = hint.split(',')
+                .map { it.trim().lowercase() }
+                .filter { it.isNotEmpty() }
+                .map { REGION_ABBREVS[it] ?: it }
+            val best = if (tokens.isEmpty()) {
+                list.first()
+            } else {
+                list.maxByOrNull { r ->
+                    val fields = listOf("admin1", "admin2", "country", "country_code")
+                        .map { r.optString(it).lowercase() }
+                    tokens.count { token -> fields.any { it == token || it.startsWith(token) } }
+                } ?: list.first()
+            }
+            val label = listOf(best.optString("name"), best.optString("admin1"), best.optString("country"))
+                .filter { it.isNotBlank() }.joinToString(", ")
+            return Triple(label, best.getDouble("latitude").toString(), best.getDouble("longitude").toString())
         }
     }
 }

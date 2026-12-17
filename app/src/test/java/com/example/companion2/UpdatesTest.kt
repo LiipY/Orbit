@@ -26,4 +26,34 @@ class UpdatesTest {
         assertNull(Updates.parse("1.2.x"))
         assertEquals(listOf(0, 1, 2), Updates.parse("v0.1.2"))
     }
+
+    @Test
+    fun parsesReleaseTagAndApkAsset() {
+        val json = """
+            {
+              "tag_name": "v0.1.3",
+              "assets": [
+                {
+                  "name": "checksums.txt",
+                  "browser_download_url": "https://example.com/checksums.txt"
+                },
+                {
+                  "name": "orbit-0.1.3.apk",
+                  "browser_download_url": "https://example.com/orbit-0.1.3.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+        val info = Updates.parseRelease(json)
+        assertEquals("0.1.3", info?.version)
+        assertEquals("https://example.com/orbit-0.1.3.apk", info?.apkUrl)
+    }
+
+    @Test
+    fun releaseWithoutApkStillParsesVersion() {
+        val json = """{"tag_name": "v0.1.4", "assets": []}"""
+        val info = Updates.parseRelease(json)
+        assertEquals("0.1.4", info?.version)
+        assertEquals("", info?.apkUrl)
+    }
 }

@@ -47,4 +47,17 @@ class OrbitPeersTest {
         assertTrue(OrbitPeers.shouldPlayLocally(localSees = false, peerSees = false, isLocalLine = true))
         assertFalse(OrbitPeers.shouldPlayLocally(localSees = false, peerSees = false, isLocalLine = false))
     }
+
+    @Test
+    fun labelsDuplicateNames() {
+        val peers = listOf(
+            OrbitPeers.Peer("1", "Orbit", "Puck", "192.168.1.42", 47803, seesPerson = false, busy = false, lastSeen = 1L),
+            OrbitPeers.Peer("2", "Orbit", "Charon", "192.168.1.87", 47803, seesPerson = true, busy = false, lastSeen = 1L),
+            OrbitPeers.Peer("3", "Workshop", "Kore", "192.168.1.99", 47803, seesPerson = false, busy = false, lastSeen = 1L)
+        )
+        val labels = OrbitPeers.displayNames(peers, selfName = "Orbit")
+        assertEquals("Orbit (Puck, .42)", labels["1"])
+        assertEquals("Orbit (Charon, .87)", labels["2"])
+        assertEquals("Workshop", labels["3"])
+    }
 }

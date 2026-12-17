@@ -978,6 +978,7 @@ fun DevicePage(
         if (nearby.isEmpty()) {
             Text("No other Orbies found on this Wi-Fi yet.", color = Muted, fontSize = 14.sp)
         } else {
+            val labels = OrbitPeers.displayNames(nearby, settings.companionName.trim().ifBlank { "Orbit" })
             nearby.forEach { peer ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -985,7 +986,7 @@ fun DevicePage(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(peer.name, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        Text(labels[peer.id] ?: peer.name, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                         Text(
                             if (peer.seesPerson) "Sees someone nearby" else "Listening on Wi-Fi",
                             color = Muted,

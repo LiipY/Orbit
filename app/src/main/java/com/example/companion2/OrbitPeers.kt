@@ -477,5 +477,27 @@ class OrbitPeers(
             peerSees -> false
             else -> isLocalLine
         }
+
+        // Labels peers in Nearby Orbies; if a peer shares a name with this Orbit or another peer,
+        // adds its voice and IP tail so you can tell them apart (e.g. "Orbit (Puck, .42)").
+        fun displayNames(peers: List<Peer>, selfName: String): Map<String, String> {
+            val counts = mutableMapOf<String, Int>()
+            val selfKey = selfName.trim().lowercase()
+            if (selfKey.isNotEmpty()) counts[selfKey] = 1
+            peers.forEach { p ->
+                val k = p.name.trim().lowercase()
+                counts[k] = (counts[k] ?: 0) + 1
+            }
+            return peers.associate { p ->
+                val k = p.name.trim().lowercase()
+                val label = if ((counts[k] ?: 0) > 1) {
+                    val tail = p.address.substringAfterLast('.', p.address)
+                    "${p.name} (${p.voice}, .$tail)"
+                } else {
+                    p.name
+                }
+                p.id to label
+            }
+        }
     }
 }

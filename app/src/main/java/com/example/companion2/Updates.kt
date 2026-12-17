@@ -2,10 +2,10 @@ package com.example.companion2
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.provider.Settings as AndroidSettings
 import android.util.Log
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
@@ -138,7 +138,7 @@ class Updates(private val settings: Settings, private val installed: String) {
 
         fun installSettingsIntent(context: Context): Intent = Intent(
             AndroidSettings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-            Uri.parse("package:${context.packageName}")
+            "package:${context.packageName}".toUri()
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         fun installIntent(context: Context, apkFile: File): Intent {

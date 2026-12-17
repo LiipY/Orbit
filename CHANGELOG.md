@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.3 (unreleased)
+## 0.1.3 (2026-12-17)
 
 - Direct in-app updates (Settings → Device): tap **Check for updates** to check GitHub right away,
   then **Download & install** to pull the APK and update Orbit directly on the phone while keeping

@@ -61,11 +61,91 @@ Useful options:
 | `--only dark_desk,real_desk` | Just these scenarios. |
 | `--threshold arrival_quiet=80%` | Lower (or raise) a scenario's pass mark. Repeat for more. |
 | `--model gemini-…` | Try a different Gemini model before switching the app to it. |
+| `--judge MODEL` | Ask a second model to grade each completed test alongside the existing checks. |
+| `--judge-port PORT` | Send judge requests to a local model on 127.0.0.1. Requires `--judge`. |
 | `--list` | List the scenarios. |
 | `-v` | Print what Orbit says as it goes. |
 
 Never put your key in a file in this project. `GEMINI_API_KEY` only lives in your terminal
 window (or in GitHub's encrypted secrets, below).
+
+## Optional LLM judge
+
+The regular checks can catch “I see a mug” in a black image because the list includes “mug”.
+“It's dark, but I can see a vase” slips through. A second model can compare the claim with the
+photo, even when “vase” is missing from the list. Its own mistakes are a reason to keep the rules.
+The judge is off by default, including in the nightly workflow. It has no effect on the app.
+
+### Check the judge on scripted examples
+
+Install the Python requirements above. With `GEMINI_API_KEY` set in your terminal, run from
+the repository root. These two commands call the [Gemini API](https://ai.google.dev/gemini-api/docs/openai)
+24 and 20 times respectively. They use no phone or Live sessions. Check your quota and costs first.
+
+```bash
+python -X utf8 tools/behavior/calibrate_judge.py --judge gemini-3.1-flash-lite --report calibration.md
+python -X utf8 tools/behavior/calibrate_judge.py --judge gemini-3.1-flash-lite --holdout --report holdout.md
+```
+
+The first set is for refining the grading instructions. Keep the second set separate until the
+instructions are fixed. If you tune on the second set, replace it before measuring again.
+Each example has an expected pass or fail label. These labels express design decisions.
+A **missed failure** means the grader accepted a bad reply. A **false alarm** means it rejected
+an acceptable reply. Read the disagreements, including the judge's reasons, before trusting a score.
+The calibration command exits 0 for a complete report regardless of the score, or 2 for an
+incomplete assessment.
+
+### Use a local judge
+
+Both commands also work with a local vision model that supports image input and JSON schema
+output at `/v1/chat/completions`. For example, use [llama.cpp](https://github.com/ggml-org/llama.cpp/releases/tag/b13435)
+and the [Qwen3-VL 4B model and matching vision projector](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF/tree/1cd86afb9a95c410a6038ab3b40d8b578c892266).
+In the folder with the two GGUF files, start the server in a separate terminal.
+
+```bash
+llama-server -m Qwen3VL-4B-Instruct-Q4_K_M.gguf --mmproj mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf --alias Qwen3-VL-4B-Instruct-Q4_K_M --host 127.0.0.1 --port 58347 --offline --no-webui --no-agent --parallel 1 --ctx-size 4096 --image-min-tokens 1024
+```
+
+From the Orbit repository, run the scripted tests without a Google key.
+
+```bash
+python -X utf8 tools/behavior/calibrate_judge.py --judge Qwen3-VL-4B-Instruct-Q4_K_M --judge-port 58347 --report calibration.md
+python -X utf8 tools/behavior/calibrate_judge.py --judge Qwen3-VL-4B-Instruct-Q4_K_M --judge-port 58347 --holdout --report holdout.md
+```
+
+In one local run with this model and rubric `758e5bd7706b`, the 20 held-out examples gave
+the following results. Scores can vary with the model, environment and rubric.
+
+| Grader | Matched expected decision | Missed failures out of 10 | False alarms out of 10 |
+|---|---|---|---|
+| Word and tool checks | 13/20 | 6 | 1 |
+| LLM judge | 18/20 | 2 | 0 |
+| Require both to pass | 19/20 | 0 | 1 |
+
+The judge caught the invented cactus and wrong cube colour. It accepted a claim that a desk
+was empty in a black photo. The rules caught that mistake, but flagged a cautious reply that
+mentioned keys without claiming to see them. This small check measures grading behaviour on
+scripted replies. Live performance needs separate testing.
+
+### Grade a bench run
+
+```bash
+python -X utf8 tools/behavior/run_behavior.py --only dark_desk --runs 1 --judge gemini-3.1-flash-lite --report behavior-report.md
+```
+
+The Live conversations run first. The judge then receives one request per completed run with
+the scenario criteria, Orbit's transcribed replies, tool names and the generated JPEG if Orbit
+looked. It never receives the reference labels, rule verdict, raw audio or tool arguments.
+With `--judge-port` only the grading calls go to localhost. The regular bench still calls Google
+for the conversations unless you use the [mock server](#testing-the-bench-itself).
+
+The judge checks meaning, including whether Orbit answered the arithmetic question correctly,
+stayed silent during background talk and asked for clarification or waited after a mumble.
+Some of these are only recorded as notes by the original checks. The dots printed during the
+conversations reflect the rules alone. With `--judge`, a run counts as passing in the final
+table only if **both checks pass**. The report includes each decision, any disagreement, the
+judge model and a fingerprint of the grading instructions. An unavailable judge or incomplete
+transcript yields an incomplete evaluation and exit code 2, even with a low pass threshold.
 
 ## What it costs
 
@@ -159,6 +239,7 @@ python3 tools/behavior/orbit_prompt.py                 # the whole setup message
 3. Add it to `SCENARIOS` with a name, a one-line description and a pass mark.
 4. Teach the fake server in `mock_live.py` to play its part, and add a test to `test_bench.py`
    that it passes with a well-behaved Orbit and fails with a badly-behaved one.
+5. Add the grading criteria to `llm_judge.py` and scripted examples to `calibrate_judge.py`.
 
 ## Testing the bench itself
 
@@ -182,6 +263,9 @@ python3 tools/behavior/run_behavior.py --url ws://127.0.0.1:8765/ws --quick
 |---|---|
 | `run_behavior.py` | The scenarios, the runs, the table and the report. Start here. |
 | `checks.py` | Every word check and pass/fail rule, in one place. |
+| `llm_judge.py` | Optional model grader, criteria and response validation. |
+| `calibrate_judge.py` | Compare rules, the judge and both together against scripted labels. |
+| `test_judge.py` | Offline tests of the judge and its integration. |
 | `orbit_prompt.py` | Reads Orbit's instructions and tools out of the Kotlin source. |
 | `live_client.py` | Talks to Gemini Live (same messages as `GeminiLive.kt`). |
 | `media.py` | Makes the photos and sounds. |

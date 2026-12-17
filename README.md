@@ -190,7 +190,8 @@ test** badge at the top.
 
 Changing what Orbit is told? The [behaviour bench](tools/behavior/README.md) runs its real
 instructions against Gemini several times per scenario and reports pass rates (nightly too, once
-a `GEMINI_API_KEY` secret is added).
+a `GEMINI_API_KEY` secret is added). An [optional LLM judge](tools/behavior/README.md#optional-llm-judge)
+can flag replies that slip through the word checks, such as inventing an object in a dark photo.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for a tour of the code.
 

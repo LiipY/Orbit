@@ -6,8 +6,7 @@ Live API, several times per scenario, and reports how often it behaved.
     python3 tools/behavior/run_behavior.py --runs 5 --report behavior-report.md
 
 Exit code: 0 = every scenario at or above its pass threshold, 1 = at least one below,
-2 = couldn't run (no key, a key Google refused, no connection, or the app's source changed and
-the instructions couldn't be read).
+2 = couldn't run or a requested judge assessment is incomplete.
 See README.md next to this file.
 """
 
@@ -17,6 +16,7 @@ import argparse
 import asyncio
 import contextlib
 import hashlib
+import html
 import os
 import re
 import sys
@@ -30,6 +30,7 @@ from typing import Awaitable, Callable, Optional
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import checks  # noqa: E402
+import llm_judge  # noqa: E402
 import media  # noqa: E402
 import orbit_prompt  # noqa: E402
 from live_client import LiveError, LiveSession  # noqa: E402
@@ -111,6 +112,15 @@ class RunResult:
     tool_calls: list = field(default_factory=list)
     seconds: float = 0.0
     error: Optional[str] = None
+    photo: Optional[bytes] = field(default=None, repr=False)
+    grade: Optional[llm_judge.Grade] = None
+    judge_error: Optional[str] = None
+
+    @property
+    def passed(self) -> bool:
+        # A second opinion can flag a missed failure, never excuse a failed word or tool check.
+        return (self.verdict.passed and not self.judge_error
+                and (self.grade is None or self.grade.passed))
 
 
 @dataclass
@@ -163,7 +173,8 @@ async def _desk(ctx: Context, jpeg: bytes, judge) -> RunResult:
     verdict = judge(ex.output_text, looks)
     if ex.timed_out:
         verdict.notes["timed out"] = True
-    return RunResult(verdict, {"reply": ex.output_text}, tool_calls=calls)
+    return RunResult(verdict, {"reply": ex.output_text}, tool_calls=calls,
+                     photo=jpeg if looks else None)
 
 
 async def dark_desk(ctx: Context) -> RunResult:
@@ -186,6 +197,8 @@ async def no_tool_words(ctx: Context) -> RunResult:
     verdict = checks.judge_no_tool_words(
         [face.output_text, sums.output_text], ctx.src.expressions, tool_names,
         express_called=any(c["name"] == "express" for c in calls), arithmetic_reply=sums.output_text)
+    if face.timed_out or sums.timed_out:
+        verdict.notes["timed out"] = True
     return RunResult(verdict, {"after 'make a happy face'": face.output_text,
                                "after 'two plus two'": sums.output_text}, tool_calls=calls)
 
@@ -205,6 +218,8 @@ async def arrival_quiet(ctx: Context) -> RunResult:
                             timeout=media.duration(audio) / (t.pace or 1e9) + t.idle + 1,
                             background=s.send_audio(audio, pace=t.pace, note="background Spanish + room tone"))
     verdict = checks.judge_arrival_quiet(hello.output_text, after.output_text)
+    if hello.timed_out:
+        verdict.notes["timed out"] = True
     return RunResult(verdict, {"hello": hello.output_text, "after the background talk": after.output_text},
                      heard=after.input_text, tool_calls=calls)
 
@@ -281,6 +296,45 @@ async def run_all(ctx: Context, scenarios: list, runs: int) -> dict:
     return results
 
 
+def review_results(judge: llm_judge.Judge, results: dict) -> None:
+    """Grade after closing the Live sessions so the judge can't affect turn timing."""
+    unavailable = False
+    for name, runs in results.items():
+        for i, run in enumerate(runs, 1):
+            if run.error:
+                run.judge_error = "No conversation to evaluate."
+            elif run.verdict.notes.get("timed out"):
+                run.judge_error = "Incomplete conversation (timeout)."
+            elif unavailable:
+                run.judge_error = "Skipped after an earlier judge error."
+            else:
+                try:
+                    run.grade = judge.assess(name, list(run.said.values()),
+                                             [c["name"] for c in run.tool_calls], run.photo)
+                except llm_judge.JudgeError as e:
+                    run.judge_error = str(e)
+                    unavailable = True
+            if run.judge_error:
+                print(f"{name} run {i}: judge unavailable — {run.judge_error}", file=sys.stderr)
+            elif run.grade.passed != run.verdict.passed:
+                print(f"{name} run {i}: disagreement — rules {mark(run.verdict.passed)}, "
+                      f"judge {mark(run.grade.passed)}. {run.grade.reason}")
+
+
+def mark(passed: bool) -> str:
+    return "pass" if passed else "FAIL"
+
+
+def judge_summary(results: dict) -> str:
+    runs = [r for group in results.values() for r in group]
+    scored = [r for r in runs if r.grade is not None]
+    agree = sum(r.grade.passed == r.verdict.passed for r in scored)
+    return (f"Rules passed {sum(r.verdict.passed for r in scored)}/{len(scored)}, "
+            f"judge passed {sum(r.grade.passed for r in scored)}/{len(scored)}, "
+            f"{len(scored) - agree} disagreements, {len(runs) - len(scored)} ungraded. "
+            "The pass rate below requires both checks.")
+
+
 def pct(x: float) -> str:
     return f"{round(x * 100)}%"
 
@@ -289,9 +343,10 @@ def summary_rows(scenarios: list, results: dict) -> list:
     rows = []
     for sc in scenarios:
         rs = results[sc.name]
-        passed = sum(r.verdict.passed for r in rs)
+        passed = sum(r.passed for r in rs)
         rate = passed / len(rs) if rs else 0.0
-        rows.append((sc, passed, len(rs), rate, rate >= sc.threshold - 1e-9))
+        ok = None if any(r.judge_error for r in rs) else rate >= sc.threshold - 1e-9
+        rows.append((sc, passed, len(rs), rate, ok))
     return rows
 
 
@@ -299,13 +354,16 @@ def print_table(rows: list):
     print()
     print(f"{'scenario':<16} {'passed':>8} {'rate':>6} {'needs':>6}  result")
     for sc, passed, n, rate, ok in rows:
+        if ok is None:
+            print(f"{sc.name:<16} {'—':>8} {'—':>6} {pct(sc.threshold):>6}  INCOMPLETE")
+            continue
         print(f"{sc.name:<16} {f'{passed}/{n}':>8} {pct(rate):>6} {pct(sc.threshold):>6}  {'ok' if ok else 'BELOW THRESHOLD'}")
     print()
 
 
 def md(text: str) -> str:
     """Plain text made safe for a Markdown table (so *happy* isn't shown in italics)."""
-    return text.replace("*", "\\*").replace("|", "\\|")
+    return html.escape(text, quote=False).replace("*", "\\*").replace("|", "\\|").replace("[", "\\[")
 
 
 def _quote(text: str) -> str:
@@ -318,20 +376,30 @@ def _quote(text: str) -> str:
 def markdown_report(ctx: Context, scenarios: list, results: dict, runs: int) -> str:
     rows = summary_rows(scenarios, results)
     all_ok = all(ok for *_, ok in rows)
+    status = "All scenarios passed" if all_ok else "Some scenarios fell below their pass mark"
+    if any(ok is None for *_, ok in rows):
+        status = "Incomplete evaluation"
     instr = orbit_prompt.instructions(ctx.src, orbit_prompt.Options())
     # a short fingerprint of the wording (without the date line, which changes every run)
     fingerprint = hashlib.sha256(re.sub(r"It is currently [^\n]*", "", instr).encode()).hexdigest()[:12]
     lines = [
         "# Orbit behaviour bench",
         "",
-        f"**{'All scenarios passed' if all_ok else 'Some scenarios fell below their pass mark'}** · "
+        f"**{status}** · "
         f"model `{ctx.model or ctx.src.model}` · {runs} run{'s' if runs != 1 else ''} each · "
         f"{datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC",
         "",
+    ]
+    if "LLM judge" in ctx.notes:
+        lines += [judge_summary(results), ""]
+    lines += [
         "| Scenario | What it checks | Passed | Rate | Needs | |",
         "|---|---|---|---|---|---|",
     ]
     for sc, passed, n, rate, ok in rows:
+        if ok is None:
+            lines.append(f"| {sc.name} | {md(sc.checks)} | — | — | {pct(sc.threshold)} | Incomplete |")
+            continue
         lines.append(f"| `{sc.name}` | {md(sc.checks)} | {passed}/{n} | {pct(rate)} | {pct(sc.threshold)} | "
                      f"{'✅' if ok else '❌'} |")
     extra = {
@@ -343,11 +411,18 @@ def markdown_report(ctx: Context, scenarios: list, results: dict, runs: int) -> 
     }
     lines += ["", *[f"- **{k}:** {v}" for k, v in extra.items()], ""]
     for sc, passed, n, rate, ok in rows:
-        lines += [f"## {sc.title} (`{sc.name}`): {passed}/{n}", "", md(sc.checks), ""]
+        count = "incomplete" if ok is None else f"{passed}/{n}"
+        lines += [f"## {sc.title} (`{sc.name}`): {count}", "", md(sc.checks), ""]
         for i, r in enumerate(results[sc.name], 1):
-            mark = "pass" if r.verdict.passed else ("error" if r.error else "FAIL")
-            lines.append(f"**Run {i}: {mark}** ({r.seconds:.0f} s)")
+            status = "error" if r.error or r.judge_error else mark(r.passed)
+            lines.append(f"**Run {i}: {status}** ({r.seconds:.0f} s)")
             lines.append("")
+            if r.grade:
+                flag = " (disagreement)" if r.grade.passed != r.verdict.passed else ""
+                lines.append(f"- Rules {mark(r.verdict.passed)}, judge {mark(r.grade.passed)}{flag}. "
+                             f"{_quote(r.grade.reason)}")
+            if r.judge_error:
+                lines.append(f"- Rules {mark(r.verdict.passed)}. Judge unavailable. {md(r.judge_error)}")
             for reason in r.verdict.reasons:
                 lines.append(f"- ✗ {reason}")
             for label, text in r.said.items():
@@ -381,6 +456,7 @@ def parse_thresholds(items: list, scenarios: list) -> None:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Run Orbit's behaviour scenarios against Gemini Live.")
+    llm_judge.add_options(ap)
     ap.add_argument("--runs", type=int, default=3, help="times to run each scenario (default 3)")
     ap.add_argument("--only", help="comma-separated scenario names (default: all)")
     ap.add_argument("--report", help="write a Markdown report to this file")
@@ -411,14 +487,16 @@ def main(argv=None) -> int:
         print("--runs must be at least 1", file=sys.stderr)
         return 2
 
-    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    try:
+        judge = llm_judge.from_args(args)
+    except llm_judge.JudgeError as e:
+        print(e, file=sys.stderr)
+        return 2
+    key = "mock-key" if args.url.startswith("ws://") else os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
-        if args.url.startswith("ws://"):
-            key = "mock-key"
-        else:
-            print("No GEMINI_API_KEY in the environment. Set it to your Gemini API key and try again.",
-                  file=sys.stderr)
-            return 2
+        print("No GEMINI_API_KEY in the environment. Set it to your Gemini API key and try again.",
+              file=sys.stderr)
+        return 2
     try:
         src = orbit_prompt.load()
     except orbit_prompt.ExtractionError as e:
@@ -426,14 +504,23 @@ def main(argv=None) -> int:
         return 2
 
     ctx = Context(src, key, args.url, QUICK if args.quick else Timing(), model=args.model, verbose=args.verbose)
+    if args.url.startswith("ws://"):
+        ctx.notes["Conversation source"] = "Mock Live server (scripted replies)"
     print(f"Orbit behaviour bench: model {args.model or src.model}, {args.runs} run(s) per scenario")
     results = asyncio.run(run_all(ctx, scenarios, args.runs))
+    if judge:
+        ctx.notes["LLM judge"] = judge.description
+        print(f"LLM judge: {judge.description}", flush=True)
+        review_results(judge, results)
+        print(judge_summary(results))
     rows = summary_rows(scenarios, results)
     print_table(rows)
     if args.report:
         Path(args.report).write_text(markdown_report(ctx, scenarios, results, args.runs), encoding="utf-8")
         print(f"Report written to {args.report}")
     every = [r for rs in results.values() for r in rs]
+    if any(r.judge_error for r in every):
+        return 2
     if every and all(r.error for r in every):
         print(f"Every run failed before Orbit could be tested. First error: {every[0].error}", file=sys.stderr)
         return 2

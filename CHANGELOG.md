@@ -1,6 +1,13 @@
 # Changelog
 
-## 0.1.3 (unreleased)
+## 0.1.4 (unreleased)
+
+- Nearby Orbies (`OrbitPeers`): Orbies on the same Wi-Fi now discover each other automatically and
+  can hold short, capped 2-to-4 turn banter when you ask (`talk_to_orbit`) or tap **Say hi** in
+  **Settings -> Device**. Whichever Orbit currently sees you plays both sides in each Orbit's own
+  voice, so the conversation follows you as you walk between rooms.
+
+## 0.1.3 (2026-12-17)
 
 - Direct in-app updates (Settings → Device): tap **Check for updates** to check GitHub right away,
   then **Download & install** to pull the APK and update Orbit directly on the phone while keeping

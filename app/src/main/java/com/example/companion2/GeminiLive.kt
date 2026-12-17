@@ -127,6 +127,9 @@ class GeminiLive(
     // Called on a background thread with the command's name and its inputs.
     @Volatile var onCommand: ((String, JSONObject) -> Unit)? = null
 
+    // Starts a short banter with another Orbit on the same Wi-Fi (topic -> status message).
+    @Volatile var onPeerChat: ((String) -> String)? = null
+
     // Asks the camera for one photo. The photo (JPEG), or null if the camera can't give one,
     // is handed to the function it's given.
     // sharp = a bigger photo (for reading a screen)
@@ -692,6 +695,17 @@ class GeminiLive(
                 "Save the town or city they live in (for the weather), when they tell you. Include the " +
                     "state or country if they say it.",
                 JSONObject().put("town", JSONObject().put("type", "string").put("description", "e.g. \"Portland, Maine\"."))
+            )
+        )
+        functions.put(
+            blocking(
+                "talk_to_orbit",
+                "Start a short, playful 2-to-4 turn chat with another Orbit on the same Wi-Fi (when they say " +
+                    "\"talk to the other Orbit\", \"say hi to Orby\", or \"chat with each other\").",
+                JSONObject().put(
+                    "topic", JSONObject().put("type", "string")
+                        .put("description", "Optional short topic or greeting (or empty).")
+                )
             )
         )
 
@@ -1365,6 +1379,15 @@ class GeminiLive(
                         JSONObject().put("toolResponse", JSONObject().put("functionResponses", JSONArray().put(answer))).toString()
                     )
                 }
+                continue
+            }
+            if (name == "talk_to_orbit") {
+                val result = onPeerChat?.invoke(args.optString("topic")) ?: "Nearby Orbit chat isn't available."
+                val answer = JSONObject()
+                    .put("name", name)
+                    .put("response", JSONObject().put("result", result))
+                if (call.has("id")) answer.put("id", call.getString("id"))
+                answers.put(answer)
                 continue
             }
             if (name == "check_view") {

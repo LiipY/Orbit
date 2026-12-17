@@ -216,6 +216,9 @@ class Settings(context: Context) {
     var latestVersion by text("latestVersion", "")
     var latestApkUrl by text("latestApkUrl", "")
     private var lastUpdateCheckText by text("lastUpdateCheck", "")
+    // Nearby Orbies on the same Wi-Fi (see OrbitPeers.kt)
+    var peersOn by switch("peersOn", true)
+    var peerId by text("peerId", "")
     var lastUpdateCheck: Long
         get() = lastUpdateCheckText.toLongOrNull() ?: 0L
         set(value) { lastUpdateCheckText = value.toString() }      // use Orbit Desk's screenshots for screen looks

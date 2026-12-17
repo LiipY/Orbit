@@ -819,6 +819,7 @@ fun DevicePage(
     heat: HeatWatch,
     neck: Neck,
     desk: DeskLink,
+    peers: OrbitPeers,
     player: MusicControl,
     onFindScreen: () -> Unit
 ) {
@@ -954,6 +955,53 @@ fun DevicePage(
         "Once a day it asks GitHub for the latest version number. Nothing about you is sent.",
         settings.updateCheck
     ) { settings.updateCheck = it }
+
+    SettingTitle(
+        "Nearby Orbies",
+        "Let Orbies on the same Wi-Fi find each other for short, turn-taking banter."
+    )
+    SwitchSetting(
+        "Talk to nearby Orbies",
+        "Whichever Orbit sees you plays both sides, so you can hear them as you walk around.",
+        settings.peersOn
+    ) { settings.peersOn = it }
+    if (settings.peersOn) {
+        var nearby by remember { mutableStateOf(peers.nearby()) }
+        var peerStatus by remember { mutableStateOf(peers.status) }
+        LaunchedEffect(Unit) {
+            while (true) {
+                nearby = peers.nearby()
+                peerStatus = peers.status
+                delay(2000)
+            }
+        }
+        if (nearby.isEmpty()) {
+            Text("No other Orbies found on this Wi-Fi yet.", color = Muted, fontSize = 14.sp)
+        } else {
+            nearby.forEach { peer ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(peer.name, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            if (peer.seesPerson) "Sees someone nearby" else "Listening on Wi-Fi",
+                            color = Muted,
+                            fontSize = 13.sp
+                        )
+                    }
+                    OutlinedButton(onClick = { peerStatus = peers.chatWith(peer.id) }) {
+                        Text("Say hi")
+                    }
+                }
+            }
+        }
+        if (peerStatus.isNotEmpty()) {
+            Text(peerStatus, color = Muted, fontSize = 14.sp)
+        }
+    }
 
     SettingTitle(
         "Gemini key",

@@ -66,6 +66,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var sounds: Sounds
     private lateinit var weather: Weather
     private lateinit var desk: DeskLink
+    private lateinit var peers: OrbitPeers
     private lateinit var screenFinder: ScreenFinder
     private lateinit var gestures: Gestures
     private lateinit var people: People
@@ -192,6 +193,21 @@ class MainActivity : ComponentActivity() {
         // News from coding agents and scripts on the computer, through Orbit Desk
         agents = AgentBridge(settings, desk, ::agentStatus) { news -> runOnUiThread { onAgentNews(news) } }
         agents.start()
+        // Nearby Orbies on the same Wi-Fi (discovery + short turn-taking banter)
+        peers = OrbitPeers(
+            settings = settings,
+            replies = replies,
+            geminiKey = { gemini.key() },
+            seesPerson = { personHere() },
+            isBusy = { asleep || gemini.active || showSettings },
+            onSpeakStart = { expr -> runOnUiThread { gemini.showExpression(expr, 2000) } }
+        )
+        peers.start()
+        gemini.onPeerChat = { topic ->
+            val msg = peers.chatWith(topic = topic)
+            if (msg.startsWith("Started")) afterSpeaking { gemini.stop() }
+            msg
+        }
 
         // Its own life: a little homework on its hobby once a day (checked below)
         life = InnerLife(settings) { gemini.key() }
@@ -425,7 +441,7 @@ class MainActivity : ComponentActivity() {
                     Welcome(settings, gemini) { finishWelcome() }
                 } else if (showSettings) {
                     SettingsScreen(
-                        settings, mic, gemini, wake, life, neck, heat, sounds, weather, desk,
+                        settings, mic, gemini, wake, life, neck, heat, sounds, weather, desk, peers,
                         gestures, people, calendar, player,
                         onHatch = {
                             closeSettings()
@@ -1471,6 +1487,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         agents.stop()
+        peers.stop()
         cameraExecutor.shutdown()
         peopleExecutor.shutdown()
         neck.link.stop()

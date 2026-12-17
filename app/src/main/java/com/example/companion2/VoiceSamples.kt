@@ -165,6 +165,24 @@ class VoiceSamples(private val context: Context) {
         }
     }
 
+    // Blocking version of say(), for turn-taking between nearby Orbies on a background thread
+    fun sayBlocking(key: String, voice: String, line: String, timeoutMs: Long = 20_000L): Boolean {
+        if (key.isBlank() || line.isBlank()) return false
+        return try {
+            val pcm = trimSilence(fetch(key, voice, line, reading = true))
+            stop()
+            start(pcm, voice, request)
+            val deadline = System.currentTimeMillis() + timeoutMs
+            while (playing != null && System.currentTimeMillis() < deadline) {
+                Thread.sleep(100)
+            }
+            true
+        } catch (e: Exception) {
+            Log.w("Orbit", "Couldn't say peer line", e)
+            false
+        }
+    }
+
     // ---- Quick replies to its name ----
     // "Yes?", "Mm-hm?"… in Orbit's own voice, recorded once per voice and kept on the phone, so it
     // can answer the instant it hears its name (opening a conversation with Gemini takes a moment).

@@ -147,6 +147,7 @@ fun SettingsScreen(
     sounds: Sounds,
     weather: Weather,
     desk: DeskLink,
+    peers: OrbitPeers,
     gestures: Gestures,
     people: People,
     calendar: DayCalendar,
@@ -199,7 +200,7 @@ fun SettingsScreen(
                                     "Orbit" -> OrbitPage(settings, mic, gemini, wake, life, sounds, weather, gestures, onHatch, onTryMove)
                                     "Music" -> MusicPage(settings, player)
                                     "Privacy" -> PrivacyPage(settings, people, calendar)
-                                    else -> DevicePage(settings, gemini, heat, neck, desk, player, onFindScreen)
+                                    else -> DevicePage(settings, gemini, heat, neck, desk, peers, player, onFindScreen)
                                 }
                             }
                         }

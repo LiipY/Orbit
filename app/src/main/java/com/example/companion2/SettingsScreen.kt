@@ -578,6 +578,13 @@ fun SwitchSetting(title: String, help: String, checked: Boolean, onChange: (Bool
 fun EyeSettings(settings: Settings) {
     val context = LocalContext.current
     var shareResult by remember { mutableStateOf("") }
+    SwitchSetting(
+        "Donna avatar", "Fork: a chibi Donna character instead of the holographic eyes. " +
+            "She blinks, follows your face, smiles, talks and sleeps with the same expressions. " +
+            "Turn this off to go back to the original eyes.",
+        settings.donnaAvatar
+    ) { settings.donnaAvatar = it }
+
     SettingTitle("Style", "How the eyes look. The preview shows your changes live.")
     ChoiceRow {
         Choice("Holographic", settings.holographic) { settings.holographic = true }

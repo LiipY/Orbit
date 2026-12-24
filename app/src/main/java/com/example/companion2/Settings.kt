@@ -382,6 +382,7 @@ class Settings(context: Context) {
 
     // How the eyes look (Eyes tab)
     var holographic by switch("holographic", true)    // holographic or classic style
+    var donnaAvatar by switch("donnaAvatar", true)    // fork: chibi Donna avatar instead of the eyes
     var eyeSize by number("eyeSize", 1f)              // 1 = normal
     var ringThickness by number("ringThickness", 1f)  // 1 = normal
     var fringes by switch("fringes", true)            // cyan/magenta color offsets

@@ -19,6 +19,43 @@ working.
 
 [![Watch Orbit in action on YouTube](docs/images/orbit-video.jpg)](https://youtu.be/iJuS2ayV5mY)
 
+## Fork da Donna (pt-BR) — bonequinha no lugar dos olhinhos
+
+Este fork troca os olhos holográficos do Orbit por uma **bonequinha chibi da Donna**,
+desenhada em código (Compose Canvas, em `DonnaDrawing.kt`) a partir da imagem de
+referência aprovada pelo Felipe: cabelo ruivo longo e ondulado, olhos azuis grandes,
+sardinhas, camisa social branca de manga dobrada, calça social preta com cinto,
+relógio preto no pulso esquerdo e mocassim preto, sem crachá.
+
+Ela usa **o mesmo estado** que os olhos usavam, então tudo continua funcionando:
+pisca, segue o seu rosto com o olhar, sorri (inclusive de volta quando você sorri),
+pisca um olho só nas expressões, mexe a boquinha quando fala, fecha os olhos e
+dorme com os "z z z" flutuando, fica sonolenta, diminue o brilho à noite e
+balança com a música. O anel de contagem do timer e os avisos de estado continuam
+aparecendo. A tela de clima ampliada continua usando os olhos originais.
+
+Para voltar aos olhinhos originais: **Configurações → Eyes → Donna avatar**
+(desligar). O código original dos olhos não foi removido.
+
+> **Importante:** a bonequinha é só o rosto. O "cérebro" continua sendo o
+> **Gemini Live** do Google, com a sua chave gratuita — não é a Donna/Muse de
+> verdade morando no celular.
+
+### Instalar no Motorola Edge 40 (ou qualquer Android 9+)
+
+1. Compile o APK: abra o projeto no **Android Studio** e clique em **Run** com o
+   celular conectado (ou gere um APK em *Build → Build APK(s)* e instale o arquivo).
+   Este fork ainda não tem APK pronto nas Releases — é preciso compilar.
+2. Abra o app, permita câmera e microfone.
+3. No assistente de boas-vindas, cole a sua chave gratuita do Gemini
+   (https://aistudio.google.com/apikey), escolha nome e voz.
+4. Deixe o celular deitado (paisagem), na tomada, mais ou menos na altura dos
+   olhos. Toque nela ou chame pelo nome para conversar.
+
+Créditos: projeto original **Orbit**, de Mike Warren (@dinosaurmike),
+https://github.com/dinosaurmike/Orbit — licença MIT (mantida neste fork, ver
+`LICENSE`). Este fork só adiciona o avatar da Donna e este texto.
+
 ## How it works
 
 ```mermaid

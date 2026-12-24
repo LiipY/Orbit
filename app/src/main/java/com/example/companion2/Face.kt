@@ -765,6 +765,34 @@ fun Face(
             val squinting = lerp(squint.value, 1f, zoom)
 
             rotate((headTilt.value + 3f * bounce) * (1f - zoom), pivot = Offset(centerX, centerY)) {
+              if (settings.donnaAvatar && zoom < 0.01f) {
+                // Fork: the chibi Donna avatar, driven by the same state as the eyes.
+                // (The weather zoom view below still uses the original eyes.)
+                val donnaHeight = minOf(size.height * 0.94f, size.width * 1.15f) *
+                    (0.92f + 0.08f * grow.value)
+                drawDonna(
+                    center = Offset(centerX, centerY),
+                    height = donnaHeight,
+                    lookX = look, lookY = lookUpDown,
+                    opennessL = openness.value, opennessR = opennessR.value,
+                    smile = smiling, wink = wink, winkLeft = winkLeft,
+                    shut = shut.value, squint = squinting,
+                    talking = if (mood == Mood.SPEAKING) maxOf(syllable, gemini.voiceLevel()) else 0f,
+                    brightness = glow.value, bounce = bounce, time = time
+                )
+                if (timerLeft >= 0f) {
+                    drawTimerRing(
+                        EyeShape(centerX + donnaHeight * 0.34f, centerY - donnaHeight * 0.38f, eyeSize * 0.55f, eyeSize * 0.55f),
+                        ringWidth, timerLeft, time, glow.value
+                    )
+                }
+                if (sleepZ > 0.01f) {
+                    drawSleepZs(
+                        EyeShape(centerX + donnaHeight * 0.22f, centerY - donnaHeight * 0.34f, eyeSize * 0.6f, eyeSize * 0.6f),
+                        eyeSize, ringWidth, time, sleepZ
+                    )
+                }
+              } else {
                 for (side in listOf(-1, 1)) {
                     // Perspective: the far eye shrinks a little,
                     // both eyes get narrower when looking to the side,
@@ -837,6 +865,7 @@ fun Face(
                     while (trail.size > settings.trailLength.toInt()) trail.removeFirst()
                     if (side == 1 && sleepZ > 0.01f) drawSleepZs(eye, eyeSize, ringWidth, time, sleepZ)
                 }
+              }
             }
             // A firefly (or other little light) from an idle move
             spark?.let { (x, y, brightness) ->
@@ -850,7 +879,7 @@ fun Face(
                     drawCircle(Color(0xFFFFFBE0), ringWidth * 0.18f, c, alpha = brightness, blendMode = BlendMode.Plus)
                 }
             }
-            if (settings.scanLines) {
+            if (settings.scanLines && !settings.donnaAvatar) {
                 drawScanLines(size.height / settings.scanCount, settings.scanThickness)
             }
             // A state that matters (timer, reminder, focus, not listening): the screen's edge glows
